@@ -2628,6 +2628,8 @@ body.problem-drawer-open { overflow: hidden; }
     letter-spacing: 1px;
 }
 
+.feedback-text.is-google { color: #1c7a47; font-weight: 600; }
+.feedback-text.is-empty { color: #94a3b8; font-style: italic; }
 .feedback-text {
     margin: 0;
     color: #172033;
@@ -3839,14 +3841,26 @@ function paintDashboard(feedback) {
         ${stars}
       </div>
 
-      <div class="feedback-text">
-        ${item.feedback}
-      </div>
+      <div class="feedback-text"></div>
 
-      <div class="feedback-meta">
-        ${item.business} • ${date}
-      </div>
+      <div class="feedback-meta"></div>
     `;
+
+        // Customer text is shown as plain text (never as HTML).
+        const textBox = card.querySelector(".feedback-text");
+        const written = typeof item.feedback === "string" && item.feedback.trim() !== "";
+
+        if (written) {
+            textBox.textContent = item.feedback;
+        } else if (dashboardSentToGoogle(item)) {
+            textBox.classList.add("is-google");
+            textBox.textContent = "Sent to Google Maps";
+        } else {
+            textBox.classList.add("is-empty");
+            textBox.textContent = "No written comment";
+        }
+
+        card.querySelector(".feedback-meta").textContent = (item.business || "") + " \u2022 " + date;
 
         list.appendChild(card);
     });
@@ -3857,6 +3871,22 @@ function paintDashboard(feedback) {
 
     renderDashboardInsights(feedback);
     renderCustomerIntelligence(feedback);
+}
+
+// A customer who rated at or above the business's "positive" threshold was sent to Google and left no private comment.
+function dashboardSentToGoogle(item) {
+    var threshold = 4;
+    var redirect = true;
+    var id = item && item.review_link_id != null ? String(item.review_link_id) : "";
+
+    dashboardReviewLinks.forEach(function (link) {
+        if (link.id === id) {
+            threshold = link.positive_threshold;
+            redirect = link.google_redirect_enabled;
+        }
+    });
+
+    return redirect && (Number(item && item.rating) || 0) >= threshold;
 }
 
 function feedbackForCurrentAccount(feedback) {
@@ -3924,7 +3954,9 @@ function normalizeReviewLink(link) {
         id: String(link.id),
         business_name: link.business_name ? String(link.business_name).trim() : "Untitled business",
         logo_url: typeof link.logo_url === "string" && /^https:\/\//i.test(link.logo_url) ? link.logo_url : "",
-        is_primary: link.is_primary === true
+        is_primary: link.is_primary === true,
+        positive_threshold: Number.isInteger(Number(link.positive_threshold)) && Number(link.positive_threshold) >= 2 && Number(link.positive_threshold) <= 5 ? Number(link.positive_threshold) : 4,
+        google_redirect_enabled: link.google_redirect_enabled !== false
     };
 }
 
@@ -4115,7 +4147,7 @@ async function loadOwnedReviewLinks(accessToken) {
 
     try {
         var response = await fetch(
-            SUPABASE_URL + "/rest/v1/Reviewlinks?select=id,business_name,logo_url,is_primary,created_at,user_id&user_id=eq." + encodeURIComponent(ownerId) + "&order=created_at.desc",
+            SUPABASE_URL + "/rest/v1/Reviewlinks?select=id,business_name,logo_url,is_primary,created_at,user_id,positive_threshold,google_redirect_enabled&user_id=eq." + encodeURIComponent(ownerId) + "&order=created_at.desc",
             {
                 headers: {
                     "apikey": SUPABASE_KEY,
